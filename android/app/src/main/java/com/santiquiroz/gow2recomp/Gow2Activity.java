@@ -251,7 +251,13 @@ public class Gow2Activity extends SDLActivity
 
     @Override
     protected String[] getArguments() {
-        return new String[] {"--game_data_root=" + paths.gameDir().getAbsolutePath()};
+        java.util.List<String> args = new java.util.ArrayList<>();
+        args.add("--game_data_root=" + paths.gameDir().getAbsolutePath());
+        String language = GameLanguage.defaultUserLanguage(new File(paths.dataDir(), "gow2.toml"));
+        if (language != null) {
+            args.add("--user_language=" + language);
+        }
+        return args.toArray(new String[0]);
     }
 
     @Override

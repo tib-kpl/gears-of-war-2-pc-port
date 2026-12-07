@@ -1,0 +1,70 @@
+name: Android release
+
+# A full (not pre-)release with the APK for every commit pushed to master.
+# Java, resources and manifest are built from this commit. The native libraries (libgow2.so and the
+# ReXGlue runtime) come from the latest upstream release APK: building them needs a codegen run on the
+# retail default.xex, which cannot be put on a CI runner (scripts/build-android.ps1).
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+env:
+  LIBS_REPO: santiquiroz/gears-of-war-2-pc-port
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+
+      - name: Native libraries from the latest upstream APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p upstream out/android/jniLibs/arm64-v8a
+          gh release download -R "$LIBS_REPO" --pattern '*-android-arm64.apk' --dir upstream
+          unzip -o -j upstream/*.apk 'lib/arm64-v8a/*.so' -d out/android/jniLibs/arm64-v8a
+          ls -l out/android/jniLibs/arm64-v8a
+
+      - name: APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -Pgow2.gameLibraries=true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          apk="$(ls android/app/build/outputs/apk/debug/*.apk | head -1)"
+          out="gow2-recomp-${tag}-android-arm64.apk"
+          cp "$apk" "$out"
+          sha256sum "$out" > "$out.sha256"
+          gh release create "$tag" "$out" "$out.sha256" --target "$GITHUB_SHA" --title "$tag" \
+            --notes "Automatic Android build of ${GITHUB_SHA:0:7}: $(git log -1 --format=%s)" --latest

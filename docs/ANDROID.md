@@ -28,6 +28,16 @@ Target device for bring-up: Samsung Galaxy S25 Ultra
 (Snapdragon 8 Elite, Adreno 830, Vulkan 1.3). Controls:
 [`android/README.md`](../android/README.md#controls). [`ANDROID_EXPERIMENTS.md`](ANDROID_EXPERIMENTS.md)
 has the experiments, their results and what comes next.
+
+Phone gyro aiming turns the camera by turning the phone (Device Options > Controls > Gyro aiming:
+`aim` only while holding the left trigger, `always` otherwise). It reads the phone's gyroscope
+through SDL and needs no controller.
+
+The adaptive frame rate limit (Device Options > Display, on by default on Android) lowers the limit
+to the next rate that divides the screen refresh (120, 60, 40, 30 on a 120 Hz screen) when the phone
+cannot hold it, and tries the higher one again after 30 seconds, up to 4 minutes apart while it
+keeps failing.
+
 On October 15 (evening), the current build (commit `d65fe7d`) joined a co-op campaign hosted by
 the v0.1.1 PC build over the home LAN; both lobbies listed both players, both loaded Act 1 chapter 2,
 and each player saw the other in game. As the client in the hospital, the phone ran at about 21-24
@@ -64,6 +74,11 @@ side loads). The check verifies that every library's undefined symbols resolve t
 linker resolves them (own `DT_NEEDED` closure, API-29 system stubs), that only allowed system
 libraries are needed, that only `libSDL3.so` defines SDL, and that every segment and every library
 in the APK is 16 KB aligned.
+
+Gradle also downloads one optional GPU driver, StevenMXZ's Turnip v27.0.0-R3 (freedreno_turnip-CI
+v40, 2.5 MB), checks its SHA-256 and packs it as `assets/gpu_drivers/turnip.zip`; the task is
+`fetchBundledGpuDriver` and the URL and hash live at the top of `android/app/build.gradle`. A build
+without network needs that zip already in `android/app/build/generated/bundledGpuDriver`.
 
 `libgow2.so` exports only `SDL_main`, which `SDLActivity` finds with `dlsym`; the version script
 `android/gamelibs/libgow2.map` keeps the recompiled code's ~98,000 symbols local. That shrank
@@ -145,6 +160,11 @@ copy of the generated code.
    has no fragment shader interlock, so the host render-target path is used.
 6. **Drivers.** Turnip (Mesa) on the Adreno 830 is early ("sysmem-only, gmem causes GPU hangs");
    the stock Qualcomm driver has known bugs with fragment-less pipelines and fences.
+   Update 2026-12-07 (0.4.13, chapter 2, GPU held at 222 MHz by heat): StevenMXZ Turnip
+   v27.0.0-R3 (v40) took 6.7-6.9 Mcycles per frame against 7.9-8.3 for the stock driver and held
+   30 fps in 3/3 runs; Banners A8xx 20261207 drew a dark image and lost the device in 2/3 runs
+   (`tu_knl_kgsl.cc: submit failed: Resource deadlock would occur`). Not the 2x reported for
+   Winlator: that gain comes from BCn decoding, which the stock driver already does in hardware here.
 
 ## Plan
 

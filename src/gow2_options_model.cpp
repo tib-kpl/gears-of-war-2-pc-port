@@ -3,6 +3,7 @@
 // Implements pure menu navigation and value presentation without platform dependencies.
 #include "gow2_options_model.h"
 #include "gow2_preloading_options.h"
+#include "gow2_nr_profile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,7 @@ bool NeedSatisfied(Need need, const Context& ctx) {
     case Need::kNoDlss: return !ctx.dlss;
     case Need::kNativeMouse: return ctx.native_mouse;
     case Need::kNoNativeMouse: return !ctx.native_mouse;
+    case Need::kNeuralFilter: return ctx.neural_filter;
     case Need::kGameRunning: return ctx.game_running;
     default: return true;
   }
@@ -228,9 +230,17 @@ std::string_view ActionForPage(Page page) {
   return {};
 }
 
+Outcome ApplySweetSpot(State& state, Values& values) {
+  for (const auto& entry : nr_profile::kSweetSpot) {
+    SetValue(state, entry.row, entry.value, values);
+  }
+  return {Outcome::Kind::kChanged, "gow2_nr_sweet_spot"};
+}
+
 Outcome AcceptAction(State& state, const Setting& s, const std::vector<Setting>& catalog,
-                     const Values& values, const Context& ctx) {
+                     Values& values, const Context& ctx) {
   if (IsDisabled(s, values, ctx)) return {};
+  if (s.id == "gow2_nr_sweet_spot") return ApplySweetSpot(state, values);
   if (s.id == "quit_game") {
     state.prompt = Prompt::kQuit;
     state.prompt_choice = 1;

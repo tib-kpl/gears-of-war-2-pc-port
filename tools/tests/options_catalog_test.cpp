@@ -234,14 +234,14 @@ int CountPage(options::Page page) {
 }
 
 void TestCounts() {
-  Expect(CountTab(options::Tab::kDisplay) == 15, "display has 15 rows including the aspect ratio, HDR and its brightness settings, the menu size, keep 16:9 shape and the frame counter");
-  Expect(CountTab(options::Tab::kGraphics) == 58, "graphics has 58 rows including frame generation, keep original menus, the graphics API, renderer, draw source, anti-aliasing, quality heading, preset, render scale, 24 settings, texture pack, its folder, the pack builder and three preloading controls");
-  Expect(CountTab(options::Tab::kControls) == 12, "controls has 12 rows (controller buttons page added)");
+  Expect(CountTab(options::Tab::kDisplay) == 17, "display has 17 rows including the aspect ratio, the field of view, HDR and its brightness settings, the menu size, keep 16:9 shape, the frame counter and the adaptive frame rate limit");
+  Expect(CountTab(options::Tab::kGraphics) == 63, "graphics has 63 rows including frame generation, keep original menus, the graphics API, renderer, draw source, anti-aliasing, quality heading, preset, render scale, 24 settings, texture pack, its folder, the pack builder, five neural filter rows and three preloading controls");
+  Expect(CountTab(options::Tab::kControls) == 16, "controls has 16 rows (controller buttons page and gyro aiming added)");
   Expect(CountTab(options::Tab::kTouch) == 6, "touch has 6 rows");
   Expect(CountTab(options::Tab::kMultiplayer) == 17, "multiplayer has 17 rows including friendly fire, Go to player 1 and its key and controller rows, and players 3+ dying ends the game");
   Expect(CountTab(options::Tab::kSaves) == 6, "saves has 6 rows including all chapters unlocked");
   Expect(CountTab(options::Tab::kAudio) == 3, "audio has 3 rows");
-  Expect(CountTab(options::Tab::kSystem) == 21, "system has 21 rows including update installation, skip intro videos, the skip hint, show options at start and F12 screenshots");
+  Expect(CountTab(options::Tab::kSystem) == 22, "system has 22 rows including update installation, skip intro videos, the loading screen hold, the skip hint, show options at start and F12 screenshots");
   Expect(CountPage(options::Page::kKeybinds) == 24, "keybinds page has 24 rows");
   Expect(CountPage(options::Page::kPadButtons) == 14, "controller buttons page has 14 rows");
   Expect(CountPage(options::Page::kHost) == 7, "host page has 7 rows");
@@ -423,6 +423,48 @@ void TestFrameGenerationRow() {
   Expect(frame_generation->choices.size() == 2 && frame_generation->choices[0].value == "off" &&
              frame_generation->choices[1].value == "fsr3",
          "frame generation offers off and fsr3");
+}
+
+void TestNrSweetSpotRow() {
+  const auto* sweet_spot = options::FindSetting("gow2_nr_sweet_spot");
+  Expect(sweet_spot != nullptr, "neural filter sweet spot row exists");
+  if (!sweet_spot) return;
+  Expect(sweet_spot->tab == options::Tab::kGraphics &&
+             sweet_spot->kind == options::Kind::kAction &&
+             sweet_spot->apply == options::Apply::kNow &&
+             sweet_spot->platforms == options::kWindows &&
+             sweet_spot->need == options::Need::kNeuralFilter,
+         "sweet spot is a Windows-only Graphics apply-now action needing neural filter");
+  const auto& catalog = options::Catalog();
+  const auto at = [&](std::string_view id) {
+    for (size_t i = 0; i < catalog.size(); ++i) {
+      if (catalog[i].id == id) return static_cast<int>(i);
+    }
+    return -1;
+  };
+  Expect(at("gow2_nr_gpu") == at("gow2_nr_small") + 1,
+         "neural filter GPU comes right after gow2_nr_small in catalog order");
+  Expect(at("gow2_nr_sweet_spot") == at("gow2_nr_gpu") + 1,
+         "sweet spot comes right after gow2_nr_gpu in catalog order");
+}
+
+void TestNrGpuRow() {
+  const auto* gpu = options::FindSetting("gow2_nr_gpu");
+  Expect(gpu != nullptr, "neural filter GPU row exists");
+  if (!gpu) return;
+  Expect(gpu->tab == options::Tab::kGraphics && gpu->kind == options::Kind::kChoice &&
+             gpu->apply == options::Apply::kNow && gpu->platforms == options::kWindows &&
+             gpu->need == options::Need::kNeuralFilter,
+         "neural filter GPU is a Windows-only Graphics apply-now choice needing neural filter");
+  Expect(gpu->label_en == "Neural filter GPU" && gpu->label_es == "GPU del filtro neuronal",
+         "neural filter GPU labels");
+  Expect(gpu->visible_if_id == "gow2_nr" && gpu->visible_if_value == "true",
+         "neural filter GPU is visible only when the neural filter is on");
+  Expect(gpu->choices.size() == 2 && gpu->choices[0].value == "game" &&
+             gpu->choices[0].label_en == "Game's GPU" &&
+             gpu->choices[0].label_es == "GPU del juego" && gpu->choices[1].value == "other" &&
+             gpu->choices[1].label_en == "Second GPU" && gpu->choices[1].label_es == "Segunda GPU",
+         "neural filter GPU offers game and other");
 }
 
 void TestSkipIntroRow() {
@@ -666,6 +708,8 @@ int main() {
     TestRenderScaleRow();
     TestGpuBackendRow();
     TestFrameGenerationRow();
+    TestNrSweetSpotRow();
+    TestNrGpuRow();
     TestSkipIntroRow();
     TestCoopRequestRows();
     TestUnlockAllChaptersRow();

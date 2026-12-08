@@ -335,6 +335,12 @@ class Gow2App : public rex::ReXApp {
     if (!rex::glue::NativeRendererActive()) return;
     SetIfUnset("gpu_native_surfaces", "true");
     SetIfUnset("gpu_native_resolves", "true");
+    // A dropped EDRAM ownership transfer leaves a render target with stale or garbage data: black blocks on
+    // characters in cinematics (#78). Keeping them all measured no frame rate cost on PC (ch05, 1440p FSR 4);
+    // phones keep the default until it is measured on a tiled GPU, where native is on by default.
+#if !defined(__ANDROID__)
+    SetIfUnset("gpu_native_keep_transfers", "all");
+#endif
     REXLOG_INFO("gow2 native renderer on (gow2_native_renderer '{}'; set gow2_native_renderer = \"off\" in gow2.toml "
                 "to change)", rex::cvar::Query<std::string>("gow2_native_renderer"));
   }
@@ -487,6 +493,7 @@ class Gow2App : public rex::ReXApp {
     // keeps headroom, and the player can still pick 30, 60 or Off.
     SetLaunchDefault("gow2_unlock_fps", "true");
     SetLaunchDefault("gow2_fps_cap", "45");
+    SetLaunchDefault("gow2_fps_cap_adaptive", "true");
     // One pass instead of FSR 1's EASU + RCAS.
     SetLaunchDefault("present_effect", "sgsr");
     // Rendering the scene at 75 % cuts GPU work per frame by 14 % on an S25 Ultra.

@@ -1,0 +1,446 @@
+diff --git a/include/rex/graphics/d3d12/gow2_nr_bridge_abi.h b/include/rex/graphics/d3d12/gow2_nr_bridge_abi.h
+index 0a49155..75426c6 100644
+--- a/include/rex/graphics/d3d12/gow2_nr_bridge_abi.h
++++ b/include/rex/graphics/d3d12/gow2_nr_bridge_abi.h
+@@ -49,6 +49,11 @@ typedef struct AcuNrConfig
+        slower; high keeps it fast there but takes GPU time from a game that already saturates the GPU. The
+        NRVK_QUEUE_PRIORITY environment variable overrides it. Absent (older callers' smaller struct): 0. */
+     int32_t queuePriority;
++    /* The GPU that runs the network, by adapter LUID (DXGI_ADAPTER_DESC1::AdapterLuid, its two fields). Both zero:
++       the game's GPU, as before. Another GPU: the bridge copies the network's input and result through host memory
++       on every job. Absent (older callers' smaller struct): zero. */
++    uint32_t networkLuidLow;
++    int32_t networkLuidHigh;
+ } AcuNrConfig;
+ 
+ typedef struct AcuNrFrame
+diff --git a/include/rex/graphics/d3d12/gow2_nr_params.h b/include/rex/graphics/d3d12/gow2_nr_params.h
+index 611aee1..106729c 100644
+--- a/include/rex/graphics/d3d12/gow2_nr_params.h
++++ b/include/rex/graphics/d3d12/gow2_nr_params.h
+@@ -7,6 +7,7 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <vector>
+ 
+ #include <rex/graphics/d3d12/gow2_nr_bridge_abi.h>
+ 
+@@ -20,6 +21,7 @@ struct Settings {
+   float temporal = 0.67f;
+   bool small_network = false;
+   int32_t queue_priority = 3;
++  std::string gpu = "game";
+ };
+ 
+ namespace detail {
+@@ -89,16 +91,103 @@ struct BridgeKey {
+   int reuse = 0;
+   bool small_network = false;
+   int32_t queue_priority = 0;
++  std::string gpu;
+ };
+ 
+ inline bool operator==(const BridgeKey& a, const BridgeKey& b) {
+   return a.w == b.w && a.h == b.h && a.reuse == b.reuse &&
+-         a.small_network == b.small_network && a.queue_priority == b.queue_priority;
++         a.small_network == b.small_network && a.queue_priority == b.queue_priority &&
++         a.gpu == b.gpu;
+ }
+ 
+ inline BridgeKey KeyFor(const Settings& s, uint32_t w, uint32_t h) {
+   const Settings settings = Clamped(s);
+-  return BridgeKey{w, h, settings.reuse, s.small_network, s.queue_priority};
++  return BridgeKey{w, h, settings.reuse, s.small_network, s.queue_priority, s.gpu};
++}
++
++struct AdapterInfo {
++  std::string name;
++  uint32_t vendor = 0;
++  uint64_t dedicated_bytes = 0;
++  uint64_t luid = 0;  // (uint64_t(uint32_t(HighPart)) << 32) | LowPart
++  bool software = false;
++  bool integrated = false;
++  uint32_t device_id = 0;
++  uint32_t subsys_id = 0;
++  uint32_t revision = 0;
++  int64_t pci_location = -1;  // (bus << 8) | (device << 3) | function; -1 when the adapter has no PCI address
++};
++
++inline char LowerChar(char ch) {
++  return char(std::tolower(static_cast<unsigned char>(ch)));
++}
++
++inline std::string Lowered(std::string_view text) {
++  std::string out(text);
++  for (char& ch : out) ch = LowerChar(ch);
++  return out;
++}
++
++inline bool IsGameGpu(std::string_view gpu) {
++  return gpu.empty() || Lowered(gpu) == "game";
++}
++
++inline bool IsOtherGpu(std::string_view gpu) { return Lowered(gpu) == "other"; }
++
++inline bool NameContains(const std::string& name, std::string_view part) {
++  return Lowered(name).find(Lowered(part)) != std::string::npos;
++}
++
++// "other" never lands on an integrated GPU: it compiles the network for minutes and is slower than the game's
++// card. Naming it explicitly still picks it.
++inline uint64_t LargestDiscreteLuid(const std::vector<const AdapterInfo*>& candidates) {
++  const AdapterInfo* best = nullptr;
++  for (const AdapterInfo* candidate : candidates) {
++    if (candidate->integrated) continue;
++    if (!best || candidate->dedicated_bytes > best->dedicated_bytes) best = candidate;
++  }
++  return best ? best->luid : 0;
++}
++
++inline bool SamePciIdentity(const AdapterInfo& a, const AdapterInfo& b) {
++  return a.device_id != 0 && a.vendor == b.vendor && a.device_id == b.device_id && a.subsys_id == b.subsys_id &&
++         a.revision == b.revision;
++}
++
++// A display driver can list the game's card again under a second LUID with no PCI address (measured on an
++// RX 7800 XT); the game's device may sit on either one.
++inline bool SameCard(const AdapterInfo& a, const AdapterInfo& game) {
++  if (a.luid == game.luid) return true;
++  if (a.pci_location >= 0 && game.pci_location >= 0) return a.pci_location == game.pci_location;
++  return SamePciIdentity(a, game);
++}
++
++inline const AdapterInfo* FindByLuid(const std::vector<AdapterInfo>& adapters, uint64_t luid) {
++  for (const AdapterInfo& adapter : adapters) {
++    if (adapter.luid == luid) return &adapter;
++  }
++  return nullptr;
++}
++
++inline bool IsGameCard(const AdapterInfo& adapter, const AdapterInfo* game, uint64_t game_luid) {
++  return game ? SameCard(adapter, *game) : adapter.luid == game_luid;
++}
++
++inline uint64_t PickNetworkAdapter(const std::vector<AdapterInfo>& adapters, uint64_t game_luid,
++                                   std::string_view gpu) {
++  if (IsGameGpu(gpu)) return 0;
++  const AdapterInfo* game = FindByLuid(adapters, game_luid);
++  std::vector<const AdapterInfo*> candidates;
++  for (const AdapterInfo& adapter : adapters) {
++    if (adapter.software || adapter.vendor != 0x1002 || IsGameCard(adapter, game, game_luid)) continue;
++    candidates.push_back(&adapter);
++  }
++  if (candidates.empty()) return 0;
++  if (IsOtherGpu(gpu)) return LargestDiscreteLuid(candidates);
++  for (const AdapterInfo* candidate : candidates) {
++    if (NameContains(candidate->name, gpu)) return candidate->luid;
++  }
++  return 0;
+ }
+ 
+ inline bool NeedsRecreate(const BridgeKey& current, const BridgeKey& wanted) {
+diff --git a/src/graphics/d3d12/gow2_nr.cpp b/src/graphics/d3d12/gow2_nr.cpp
+index 4a21826..83c4d2c 100644
+--- a/src/graphics/d3d12/gow2_nr.cpp
++++ b/src/graphics/d3d12/gow2_nr.cpp
+@@ -4,6 +4,7 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cmath>
++#include <cstddef>
+ #include <cstdlib>
+ #include <cstring>
+ #include <string>
+@@ -11,6 +12,9 @@
+ #include <vector>
+ #include <windows.h>
+ #include <d3d12.h>
++#include <dxgi.h>
++#include <winternl.h>  // NTSTATUS, which d3dkmthk.h uses without defining
++#include <d3dkmthk.h>
+ 
+ #include <rex/cvar.h>
+ #include <rex/graphics/d3d12/command_processor.h>
+@@ -30,9 +34,17 @@ REXCVAR_DEFINE_BOOL(gow2_nr_small, false, "gfx",
+                     "Use the small distilled network (dlssnr-amd\\dlssnr-small.bin)");
+ REXCVAR_DEFINE_STRING(gow2_nr_priority, "high", "gfx",
+                       "Queue priority of the filter's GPU work: high (default; keeps it fast with the frame rate capped), medium, low, realtime, default (the driver's)");
++REXCVAR_DEFINE_STRING(gow2_nr_gpu, "game", "gfx",
++                      "GPU that runs the neural network: game (the game's own), other (the other AMD GPU with the most video memory) or part of the adapter's name");
+ 
+ namespace rex::graphics::d3d12::gow2 {
+ 
++// sizeof(AcuNrConfig) before networkLuidLow/High: the end of queuePriority rounded up to the struct's alignment.
++constexpr uint32_t kConfigSizeBeforeNetworkGpu =
++    uint32_t((offsetof(AcuNrConfig, networkLuidLow) + alignof(AcuNrConfig) - 1) / alignof(AcuNrConfig) *
++             alignof(AcuNrConfig));
++static_assert(kConfigSizeBeforeNetworkGpu == 80, "the 0.4.15 bridge accepts exactly 80 bytes");
++
+ namespace {
+ 
+ using Microsoft::WRL::ComPtr;
+@@ -69,6 +81,7 @@ nr::Settings ReadSettings() {
+   s.temporal = float(REXCVAR_GET(gow2_nr_temporal));
+   s.small_network = REXCVAR_GET(gow2_nr_small);
+   s.queue_priority = nr::QueuePriorityFromName(REXCVAR_GET(gow2_nr_priority));
++  s.gpu = REXCVAR_GET(gow2_nr_gpu);
+   return s;
+ }
+ 
+@@ -142,6 +155,113 @@ ComPtr<ID3D12Resource> MakeTarget(ID3D12Device* device, uint32_t w, uint32_t h,
+   return resource;
+ }
+ 
++uint64_t GameAdapterLuid(ID3D12Device* device) {
++  const LUID luid = device->GetAdapterLuid();
++  return (uint64_t(uint32_t(luid.HighPart)) << 32) | uint32_t(luid.LowPart);
++}
++
++nr::AdapterInfo AdapterFromDesc(const DXGI_ADAPTER_DESC1& desc) {
++  nr::AdapterInfo info;
++  info.name = Utf8FromWide(desc.Description);
++  info.vendor = desc.VendorId;
++  info.dedicated_bytes = desc.DedicatedVideoMemory;
++  info.luid = (uint64_t(uint32_t(desc.AdapterLuid.HighPart)) << 32) |
++              uint32_t(desc.AdapterLuid.LowPart);
++  info.software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
++  info.device_id = desc.DeviceId;
++  info.subsys_id = desc.SubSysId;
++  info.revision = desc.Revision;
++  return info;
++}
++
++template <typename Fn>
++Fn Gdi32Function(const char* name) {
++  const HMODULE gdi32 = GetModuleHandleW(L"gdi32.dll");
++  return gdi32 ? reinterpret_cast<Fn>(GetProcAddress(gdi32, name)) : nullptr;
++}
++
++int64_t PciLocationFromAddress(const D3DKMT_ADAPTERADDRESS& address) {
++  if (address.BusNumber > 0xFF || address.DeviceNumber > 31 || address.FunctionNumber > 7) return -1;
++  return (int64_t(address.BusNumber) << 8) | (address.DeviceNumber << 3) | address.FunctionNumber;
++}
++
++// A display driver's second LUID for the game's card has no PCI address (bus 0xFFFFFFFF): -1.
++int64_t QueryPciLocation(LUID luid) {
++  static const auto open = Gdi32Function<PFND3DKMT_OPENADAPTERFROMLUID>("D3DKMTOpenAdapterFromLuid");
++  static const auto query = Gdi32Function<PFND3DKMT_QUERYADAPTERINFO>("D3DKMTQueryAdapterInfo");
++  static const auto close = Gdi32Function<PFND3DKMT_CLOSEADAPTER>("D3DKMTCloseAdapter");
++  if (!open || !query || !close) return -1;
++  D3DKMT_OPENADAPTERFROMLUID opened{};
++  opened.AdapterLuid = luid;
++  if (open(&opened) != 0) return -1;
++  D3DKMT_ADAPTERADDRESS address{};
++  D3DKMT_QUERYADAPTERINFO info{};
++  info.hAdapter = opened.hAdapter;
++  info.Type = KMTQAITYPE_ADAPTERADDRESS;
++  info.pPrivateDriverData = &address;
++  info.PrivateDriverDataSize = sizeof(address);
++  const bool ok = query(&info) == 0;
++  D3DKMT_CLOSEADAPTER closing{};
++  closing.hAdapter = opened.hAdapter;
++  close(&closing);
++  return ok ? PciLocationFromAddress(address) : -1;
++}
++
++// DXGI has no integrated flag; D3D12 reports a unified memory architecture for an integrated GPU.
++bool IsIntegratedAdapter(IDXGIAdapter1* adapter) {
++  const HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");
++  const auto create =
++      d3d12 ? reinterpret_cast<PFN_D3D12_CREATE_DEVICE>(GetProcAddress(d3d12, "D3D12CreateDevice")) : nullptr;
++  if (!create) return false;
++  ComPtr<ID3D12Device> device;
++  if (FAILED(create(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)))) return false;
++  D3D12_FEATURE_DATA_ARCHITECTURE architecture{};
++  if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &architecture, sizeof(architecture)))) {
++    return false;
++  }
++  return architecture.UMA != FALSE;
++}
++
++std::vector<nr::AdapterInfo> ListDxgiAdapters() {
++  std::vector<nr::AdapterInfo> adapters;
++  ComPtr<IDXGIFactory1> factory;
++  if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return adapters;
++  for (UINT i = 0;; ++i) {
++    ComPtr<IDXGIAdapter1> adapter;
++    if (factory->EnumAdapters1(i, &adapter) == DXGI_ERROR_NOT_FOUND) break;
++    if (!adapter) continue;
++    DXGI_ADAPTER_DESC1 desc{};
++    if (FAILED(adapter->GetDesc1(&desc))) continue;
++    nr::AdapterInfo info = AdapterFromDesc(desc);
++    if (info.vendor == 0x1002 && !info.software) {
++      info.integrated = IsIntegratedAdapter(adapter.Get());
++      info.pci_location = QueryPciLocation(desc.AdapterLuid);
++    }
++    adapters.push_back(info);
++  }
++  return adapters;
++}
++
++std::string NetworkAdapterName(const std::vector<nr::AdapterInfo>& adapters, uint64_t luid) {
++  for (const nr::AdapterInfo& adapter : adapters) {
++    if (adapter.luid == luid) return adapter.name;
++  }
++  return {};
++}
++
++void LogNetworkChoice(const std::string& gpu, uint64_t network_luid,
++                      const std::vector<nr::AdapterInfo>& adapters) {
++  const std::string name = network_luid != 0 ? NetworkAdapterName(adapters, network_luid) : "";
++  if (!name.empty()) {
++    REXGPU_INFO("GOW2 NR: network on {}", name);
++    return;
++  }
++  if (!nr::IsGameGpu(gpu)) {
++    REXGPU_INFO("GOW2 NR: no other AMD GPU matches '{}'; using the game's GPU", gpu);
++  }
++  REXGPU_INFO("GOW2 NR: network on the game's GPU");
++}
++
+ void DestroyBridge() {
+   if (g.bridge) g.destroy(g.bridge);
+   g.bridge = nullptr;
+@@ -189,6 +309,15 @@ void CreateBridge(D3D12CommandProcessor& cp, const nr::Settings& settings, uint3
+   config.networkHeight = 0;
+   config.network = settings.small_network ? 1 : 0;
+   config.queuePriority = settings.queue_priority;
++  const std::vector<nr::AdapterInfo> adapters =
++      nr::IsGameGpu(settings.gpu) ? std::vector<nr::AdapterInfo>{} : ListDxgiAdapters();
++  const uint64_t network_luid =
++      nr::PickNetworkAdapter(adapters, GameAdapterLuid(device), settings.gpu);
++  config.networkLuidLow = uint32_t(network_luid & 0xFFFFFFFFu);
++  config.networkLuidHigh = int32_t(network_luid >> 32);
++  // A bridge built before these fields rejects the bigger struct: send it only when it is needed.
++  if (network_luid == 0) config.size = kConfigSizeBeforeNetworkGpu;
++  LogNetworkChoice(settings.gpu, network_luid, adapters);
+   g.bridge = g.create(cp.GetD3D12Provider().GetDirectQueue(), &config);
+   g.next_check = NowSeconds() + nr::kCreateGraceSeconds;
+   if (!g.bridge) g.status = "NR: create failed";
+diff --git a/tests/unit/graphics/nr_params_test.cpp b/tests/unit/graphics/nr_params_test.cpp
+index 6c4719b..f7f621d 100644
+--- a/tests/unit/graphics/nr_params_test.cpp
++++ b/tests/unit/graphics/nr_params_test.cpp
+@@ -110,6 +110,9 @@ TEST_CASE("Bridge keys detect recreation needs") {
+   changed = wanted;
+   changed.queue_priority = wanted.queue_priority + 1;
+   CHECK(nr::NeedsRecreate(wanted, changed));
++  changed = wanted;
++  changed.gpu = "other";
++  CHECK(nr::NeedsRecreate(wanted, changed));
+ 
+   nr::Settings first;
+   first.intensity = 0.5f;
+@@ -118,6 +121,12 @@ TEST_CASE("Bridge keys detect recreation needs") {
+   second.temporal = 0.2f;
+   CHECK(nr::KeyFor(first, 1280, 704) == nr::KeyFor(second, 1280, 704));
+ 
++  nr::Settings gpu_game;
++  nr::Settings gpu_other;
++  gpu_other.gpu = "other";
++  CHECK(nr::KeyFor(gpu_game, 1280, 704) != nr::KeyFor(gpu_other, 1280, 704));
++  CHECK(nr::KeyFor(gpu_other, 1280, 704).gpu == "other");
++
+   nr::Settings reuse_one;
+   reuse_one.reuse = 1;
+   CHECK(nr::KeyFor(reuse_one, 1280, 704).reuse == 0);
+@@ -244,6 +253,98 @@ TEST_CASE("Watchdog rebuilds instead of pausing long after a rebuild") {
+   CHECK(step.next.rebuilt_at == 135.0);
+ }
+ 
++TEST_CASE("PickNetworkAdapter keeps the game's GPU for game values") {
++  const std::vector<nr::AdapterInfo> adapters = {
++      {"AMD Radeon RX 7800 XT", 0x1002, 16ULL << 30, 0x11ULL, false},
++  };
++  CHECK(nr::PickNetworkAdapter(adapters, 0x11ULL, "") == 0);
++  CHECK(nr::PickNetworkAdapter(adapters, 0x11ULL, "game") == 0);
++  CHECK(nr::PickNetworkAdapter(adapters, 0x11ULL, "GAME") == 0);
++  CHECK(nr::PickNetworkAdapter({}, 0x11ULL, "game") == 0);
++}
++
++TEST_CASE("PickNetworkAdapter other takes the largest AMD card") {
++  const uint64_t game = 0x1ULL;
++  const std::vector<nr::AdapterInfo> adapters = {
++      {"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false},
++      {"AMD Radeon RX 7600", 0x1002, 8ULL << 30, 0x2ULL, false},
++      {"AMD Radeon RX 7900 XTX", 0x1002, 24ULL << 30, 0x3ULL, false},
++      {"NVIDIA GeForce RTX 5080", 0x10DE, 32ULL << 30, 0x4ULL, false},
++      {"Microsoft Basic Render Driver", 0x1414, 0ULL, 0x5ULL, true},
++  };
++  CHECK(nr::PickNetworkAdapter(adapters, game, "other") == 0x3ULL);
++}
++
++TEST_CASE("PickNetworkAdapter other skips software, non-AMD and the game GPU") {
++  const uint64_t game = 0x1ULL;
++  CHECK(nr::PickNetworkAdapter(
++            {{"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false},
++             {"NVIDIA GeForce RTX 5080", 0x10DE, 32ULL << 30, 0x4ULL, false},
++             {"Microsoft Basic Render Driver", 0x1002, 64ULL << 30, 0x5ULL, true}},
++            game, "other") == 0);
++  CHECK(nr::PickNetworkAdapter({}, game, "other") == 0);
++  CHECK(nr::PickNetworkAdapter(
++            {{"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false}}, game, "other") == 0);
++}
++
++TEST_CASE("PickNetworkAdapter other skips integrated GPUs") {
++  const uint64_t game = 0x1ULL;
++  const nr::AdapterInfo game_gpu{"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false, false};
++  const nr::AdapterInfo igpu{"AMD Radeon(TM) Graphics", 0x1002, 64ULL << 30, 0x2ULL, false, true};
++  const nr::AdapterInfo r9700{"AMD Radeon AI PRO R9700", 0x1002, 32ULL << 30, 0x3ULL, false, false};
++  CHECK(nr::PickNetworkAdapter({game_gpu, igpu}, game, "other") == 0);
++  CHECK(nr::PickNetworkAdapter({game_gpu, igpu, r9700}, game, "other") == 0x3ULL);
++  CHECK(nr::PickNetworkAdapter({game_gpu, igpu}, game, "radeon(tm)") == 0x2ULL);
++}
++
++nr::AdapterInfo Card(const char* name, uint64_t luid, uint32_t device_id, int64_t pci_location,
++                     uint64_t dedicated = 16ULL << 30) {
++  nr::AdapterInfo info{name, 0x1002, dedicated, luid, false, false};
++  info.device_id = device_id;
++  info.subsys_id = 0x2427148c;
++  info.revision = 200;
++  info.pci_location = pci_location;
++  return info;
++}
++
++TEST_CASE("PickNetworkAdapter other skips the game card's virtual twin") {
++  // Measured: a display driver adds the RX 7800 XT again under a second LUID with no PCI address.
++  const nr::AdapterInfo card = Card("AMD Radeon RX 7800 XT", 0x16cb9ULL, 0x747e, 3 << 8);
++  const nr::AdapterInfo twin = Card("AMD Radeon RX 7800 XT", 0x27f1eULL, 0x747e, -1);
++  const nr::AdapterInfo r9700 = Card("AMD Radeon AI PRO R9700", 0x3ULL, 0x7551, 7 << 8, 8ULL << 30);
++  CHECK(nr::PickNetworkAdapter({card, twin}, card.luid, "other") == 0);
++  CHECK(nr::PickNetworkAdapter({card, twin}, twin.luid, "other") == 0);
++  CHECK(nr::PickNetworkAdapter({card, twin, r9700}, card.luid, "other") == r9700.luid);
++  CHECK(nr::PickNetworkAdapter({card, twin, r9700}, twin.luid, "other") == r9700.luid);
++  CHECK(nr::PickNetworkAdapter({card, twin}, card.luid, "7800") == 0);
++}
++
++TEST_CASE("PickNetworkAdapter other takes an identical second card at another PCI address") {
++  const nr::AdapterInfo first = Card("AMD Radeon RX 7800 XT", 0x1ULL, 0x747e, 3 << 8);
++  const nr::AdapterInfo second = Card("AMD Radeon RX 7800 XT", 0x2ULL, 0x747e, 7 << 8);
++  CHECK(nr::PickNetworkAdapter({first, second}, first.luid, "other") == second.luid);
++}
++
++TEST_CASE("PickNetworkAdapter matches a name substring case-insensitively") {
++  const uint64_t game = 0x1ULL;
++  const std::vector<nr::AdapterInfo> adapters = {
++      {"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false},
++      {"AMD Radeon AI PRO R9700", 0x1002, 32ULL << 30, 0x2ULL, false},
++  };
++  CHECK(nr::PickNetworkAdapter(adapters, game, "r9700") == 0x2ULL);
++  CHECK(nr::PickNetworkAdapter(adapters, game, "R9700") == 0x2ULL);
++  CHECK(nr::PickNetworkAdapter(adapters, game, "no such gpu") == 0);
++}
++
++TEST_CASE("PickNetworkAdapter never picks the game's adapter by name") {
++  const uint64_t game = 0x1ULL;
++  const std::vector<nr::AdapterInfo> adapters = {
++      {"Game GPU RX 7800 XT", 0x1002, 16ULL << 30, game, false},
++      {"AMD Radeon RX 7600", 0x1002, 8ULL << 30, 0x2ULL, false},
++  };
++  CHECK(nr::PickNetworkAdapter(adapters, game, "game gpu") == 0);
++}
++
+ TEST_CASE("Bridge paths append DLL and default directory separators") {
+   CHECK(nr::BridgeDllPath(L"C:\\x") == L"C:\\x\\acu_nr_bridge.dll");
+   CHECK(nr::BridgeDllPath(L"C:\\x\\") == L"C:\\x\\acu_nr_bridge.dll");

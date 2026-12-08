@@ -133,6 +133,21 @@ void AddDisplay(std::vector<Setting>& out) {
           V("240"),
       }});
   out.push_back(Setting{
+      .id = "gow2_fps_cap_adaptive",
+      .tab = Tab::kDisplay,
+      .kind = Kind::kToggle,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Adaptive frame rate limit",
+      .label_es = "Límite de fps adaptativo",
+      .help_en =
+          "When the game cannot hold the frame rate limit, step it down to the next even rate (for "
+          "example 45 to 40 or 30) and try the higher one again later. On by default on Android.",
+      .help_es =
+          "Cuando el juego no logra sostener el límite de fps, lo baja al siguiente ritmo parejo "
+          "(por ejemplo de 45 a 40 o 30) y vuelve a probar el más alto después. Activado por "
+          "defecto en Android."});
+  out.push_back(Setting{
       .id = "gow2_widescreen",
       .tab = Tab::kDisplay,
       .kind = Kind::kChoice,
@@ -150,6 +165,23 @@ void AddDisplay(std::vector<Setting>& out) {
           C("21:9", "21:9", "21:9"),
           C("32:9", "32:9", "32:9"),
       }});
+  out.push_back(Setting{
+      .id = "gow2_fov",
+      .tab = Tab::kDisplay,
+      .kind = Kind::kNumber,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Field of view",
+      .label_es = "Campo de visión",
+      .help_en =
+          "Widens or narrows the gameplay camera. 100 % is the original; aiming keeps its zoom and cinematics keep their framing.",
+      .help_es =
+          "Amplía o reduce la cámara del juego. 100 % es la original; al apuntar se mantiene el zoom y las cinemáticas conservan su encuadre.",
+      .min = 70,
+      .max = 130,
+      .step = 5,
+      .decimals = 0,
+      .unit = "%"});
   out.push_back(Setting{
       .id = "present_hdr",
       .tab = Tab::kDisplay,
@@ -428,6 +460,90 @@ void AddGraphicsUpscaling(std::vector<Setting>& out) {
           "La calidad del reescalador depende de la relación entre la resolución interna y la pantalla.",
       .visible_if_id = "upscaler",
       .visible_if_value = "!off"});
+  out.push_back(Setting{
+      .id = "gow2_nr",
+      .tab = Tab::kGraphics,
+      .kind = Kind::kToggle,
+      .apply = Apply::kNow,
+      .platforms = kWindows,
+      .need = Need::kNeuralFilter,
+      .label_en = "Neural filter (experimental)",
+      .label_es = "Filtro neuronal (experimental)",
+      .help_en =
+          "Runs the neural network you installed in the nr folder before the upscaler: more material "
+          "detail (stone, paint, metal) with a natural look. Costs GPU time; needs Direct3D 12 and "
+          "FSR 4 or DLSS.",
+      .help_es =
+          "Ejecuta la red neuronal que instalaste en la carpeta nr antes del reescalador: más detalle "
+          "de materiales (piedra, pintura, metal) con un aspecto natural. Cuesta GPU; necesita "
+          "Direct3D 12 y FSR 4 o DLSS."});
+  out.push_back(Setting{
+      .id = "gow2_nr_intensity",
+      .tab = Tab::kGraphics,
+      .kind = Kind::kNumber,
+      .apply = Apply::kNow,
+      .platforms = kWindows,
+      .need = Need::kNeuralFilter,
+      .label_en = "Neural filter strength",
+      .label_es = "Intensidad del filtro neuronal",
+      .help_en = "1 looks natural; 1.5 adds more detail; 2 can look gritty.",
+      .help_es = "1 se ve natural; 1,5 añade más detalle; 2 puede verse con grano.",
+      .min = 0.5,
+      .max = 2.0,
+      .step = 0.25,
+      .decimals = 2,
+      .unit = "x",
+      .visible_if_id = "gow2_nr",
+      .visible_if_value = "true"});
+  out.push_back(Setting{
+      .id = "gow2_nr_small",
+      .tab = Tab::kGraphics,
+      .kind = Kind::kToggle,
+      .apply = Apply::kNow,
+      .platforms = kWindows,
+      .need = Need::kNeuralFilter,
+      .label_en = "Lighter neural network",
+      .label_es = "Red neuronal liviana",
+      .help_en = "A smaller network: about half the effect for less GPU time.",
+      .help_es = "Una red más pequeña: cerca de la mitad del efecto por menos GPU.",
+      .visible_if_id = "gow2_nr",
+      .visible_if_value = "true"});
+  out.push_back(Setting{
+      .id = "gow2_nr_gpu",
+      .tab = Tab::kGraphics,
+      .kind = Kind::kChoice,
+      .apply = Apply::kNow,
+      .platforms = kWindows,
+      .need = Need::kNeuralFilter,
+      .label_en = "Neural filter GPU",
+      .label_es = "GPU del filtro neuronal",
+      .help_en =
+          "Runs the neural network on a second AMD graphics card (RDNA 3 or RDNA 4) while the game "
+          "renders on this one. The filter's input and result cross the PCIe bus on every job, and "
+          "the bridge must be built for that card's architecture. Use this when the game's GPU is "
+          "the bottleneck.",
+      .help_es =
+          "Ejecuta la red neuronal en una segunda tarjeta gráfica AMD (RDNA 3 o RDNA 4) mientras el "
+          "juego se dibuja en esta. La entrada y el resultado del filtro cruzan el bus PCIe en cada "
+          "trabajo, y el puente debe estar compilado para la arquitectura de esa tarjeta. Úsalo "
+          "cuando la GPU del juego sea el cuello de botella.",
+      .choices = {
+          C("game", "Game's GPU", "GPU del juego"),
+          C("other", "Second GPU", "Segunda GPU"),
+      },
+      .visible_if_id = "gow2_nr",
+      .visible_if_value = "true"});
+  out.push_back(Setting{
+      .id = "gow2_nr_sweet_spot",
+      .tab = Tab::kGraphics,
+      .kind = Kind::kAction,
+      .apply = Apply::kNow,
+      .platforms = kWindows,
+      .need = Need::kNeuralFilter,
+      .label_en = "Apply the neural filter sweet spot",
+      .label_es = "Aplicar el punto fino del filtro neuronal",
+      .help_en = "Sets the upscaler, frame generation, neural filter and frame pacing to the measured balance: FSR 4, the lighter network at strength 1, VSync on with no frame rate limit so every frame lands on a display refresh, and frame generation off because the game already fills the refresh rate. Turn frame generation on only if your frame rate stays below the refresh rate. Frame generation needs a restart.",
+      .help_es = "Ajusta el reescalador, la generación de cuadros, el filtro neuronal y el ritmo de cuadros al equilibrio medido: FSR 4, la red liviana con intensidad 1, sincronización vertical activa y sin límite de FPS para que cada cuadro caiga en un refresco de la pantalla, y la generación de cuadros apagada porque el juego ya llena la frecuencia de la pantalla. Activa la generación de cuadros solo si tus FPS quedan por debajo de la frecuencia. La generación de cuadros requiere reiniciar."});
   out.push_back(Setting{
       .id = "present_effect",
       .tab = Tab::kGraphics,
@@ -866,6 +982,60 @@ void AddControls(std::vector<Setting>& out) {
       .step = 0.05,
       .decimals = 2,
       .unit = "x"});
+  out.push_back(Setting{
+      .id = "gow2_gyro",
+      .tab = Tab::kControls,
+      .kind = Kind::kChoice,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Gyro aiming",
+      .label_es = "Apuntar con giroscopio",
+      .help_en =
+          "Move the camera by turning the controller (DualSense, DualShock 4, Switch Pro and others) "
+          "or, on Android, the phone. While aiming = only while holding the left trigger.",
+      .help_es =
+          "Mueve la cámara al girar el mando (DualSense, DualShock 4, Switch Pro y otros) o, en "
+          "Android, el teléfono. Al apuntar = solo mientras mantienes apretado el gatillo izquierdo.",
+      .choices = {
+          C("off", "Off", "Apagado"),
+          C("aim", "While aiming", "Al apuntar"),
+          C("always", "Always", "Siempre"),
+      }});
+  out.push_back(Setting{
+      .id = "gow2_gyro_sensitivity",
+      .tab = Tab::kControls,
+      .kind = Kind::kNumber,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Gyro sensitivity",
+      .label_es = "Sensibilidad del giroscopio",
+      .help_en = "How far the camera turns per gyroscope movement.",
+      .help_es = "Cuánto gira la cámara por movimiento del giroscopio.",
+      .min = 0.1,
+      .max = 5.0,
+      .step = 0.1,
+      .decimals = 1,
+      .unit = "x"});
+  out.push_back(Setting{
+      .id = "gow2_gyro_invert_x",
+      .tab = Tab::kControls,
+      .kind = Kind::kToggle,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Invert gyro horizontal",
+      .label_es = "Invertir giroscopio horizontal",
+      .help_en = "Turning the controller left looks right.",
+      .help_es = "Girar el mando a la izquierda mira a la derecha."});
+  out.push_back(Setting{
+      .id = "gow2_gyro_invert_y",
+      .tab = Tab::kControls,
+      .kind = Kind::kToggle,
+      .apply = Apply::kNow,
+      .platforms = kAllPlatforms,
+      .label_en = "Invert gyro vertical",
+      .label_es = "Invertir giroscopio vertical",
+      .help_en = "Tilting the top of the controller toward you looks down.",
+      .help_es = "Inclinar la parte de arriba del mando hacia ti mira hacia abajo."});
   out.push_back(Setting{
       .id = "mnk_sensitivity",
       .tab = Tab::kControls,
@@ -1823,6 +1993,26 @@ void AddSystem(std::vector<Setting>& out) {
       .label_es = "Saltar videos de inicio",
       .help_en = "Skips the Epic Games and Microsoft Game Studios logos at start. The game's own cinematics still play.",
       .help_es = "Salta los logos de Epic Games y Microsoft Game Studios al arrancar. Las cinemáticas del juego se siguen viendo."});
+  out.push_back(Setting{
+      .id = "gow2_post_load_pause",
+      .tab = Tab::kSystem,
+      .kind = Kind::kNumber,
+      .apply = Apply::kRestart,
+      .platforms = kAllPlatforms,
+      .label_en = "Loading screen hold",
+      .label_es = "Espera tras la carga",
+      .help_en =
+          "Seconds the loading screen stays after a level has loaded. The original game waits 4, "
+          "the port 1; less gets you playing sooner, but textures may still sharpen for a moment.",
+      .help_es =
+          "Segundos que la pantalla de carga sigue después de cargar el nivel. El juego original "
+          "espera 4, el port 1; con menos juegas antes, pero las texturas pueden tardar un momento "
+          "en verse nítidas.",
+      .min = 0.0,
+      .max = 4.0,
+      .step = 0.5,
+      .decimals = 1,
+      .unit = "s"});
   out.push_back(Setting{
       .id = "gow2_skip_hint",
       .tab = Tab::kSystem,

@@ -48,12 +48,26 @@ jobs:
           unzip -o -j upstream/*.apk 'lib/arm64-v8a/*.so' -d out/android/jniLibs/arm64-v8a
           ls -l out/android/jniLibs/arm64-v8a
 
+      - name: Release signing key
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE" ] || [ -z "$RELEASE_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets RELEASE_KEYSTORE_B64 and RELEASE_KEYSTORE_PASSWORD are not set; refusing to publish an unsigned or debug-signed APK"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_KEYSTORE_PASSWORD=$RELEASE_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
       - name: APK
         working-directory: android
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug -Pgow2.gameLibraries=true
+          ./gradlew --no-daemon assembleRelease -Pgow2.gameLibraries=true
 
       - name: Publish release
         env:
@@ -62,7 +76,7 @@ jobs:
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           tag="v${version}-build.${GITHUB_RUN_NUMBER}"
-          apk="$(ls android/app/build/outputs/apk/debug/*.apk | head -1)"
+          apk="$(ls android/app/build/outputs/apk/release/*.apk | head -1)"
           out="gow2-recomp-${tag}-android-arm64.apk"
           cp "$apk" "$out"
           sha256sum "$out" > "$out.sha256"

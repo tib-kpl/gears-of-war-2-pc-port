@@ -93,9 +93,24 @@ android {
         }
     }
 
+    // Release signing from the environment (CI: RELEASE_KEYSTORE_FILE / RELEASE_KEYSTORE_PASSWORD); without it
+    // the release APK is left unsigned rather than signed with a debug key.
+    signingConfigs {
+        release {
+            def ks = System.getenv('RELEASE_KEYSTORE_FILE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('RELEASE_KEYSTORE_PASSWORD')
+                keyAlias 'release'
+                keyPassword System.getenv('RELEASE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
+            if (System.getenv('RELEASE_KEYSTORE_FILE')) signingConfig = signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

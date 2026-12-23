@@ -6,6 +6,9 @@
     <string name="setup_choose_iso">Choisir un fichier .iso</string>
     <string name="setup_no_file">Aucun fichier n\'a été choisi.</string>
     <string name="setup_check_again">Revérifier</string>
+    <string name="setup_choose_storage">Emplacement d'installation</string>
+    <string name="setup_storage_internal">Stockage interne (%1$s libres)</string>
+    <string name="setup_storage_sd">Carte SD ou clé USB (%1$s libres)</string>
     <string name="setup_copying">Copie des fichiers du jeu…</string>
     <string name="setup_progress">%1$s sur %2$s\n%3$s</string>
     <string name="setup_no_folder">Aucun dossier n\'a été choisi.</string>

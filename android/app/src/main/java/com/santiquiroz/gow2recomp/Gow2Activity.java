@@ -15,6 +15,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
+import com.santiquiroz.gow2recomp.setup.ByteSize;
 import com.santiquiroz.gow2recomp.setup.GameInstaller;
 import com.santiquiroz.gow2recomp.setup.GameSetupException;
 import com.santiquiroz.gow2recomp.setup.GpuDriverInstaller;
@@ -27,6 +28,7 @@ import org.libsdl.app.SDLActivity;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -303,6 +305,41 @@ public class Gow2Activity extends SDLActivity
             Log.e(TAG, "no folder picker on this device", e);
             setupScreen.showChoice(getString(R.string.setup_no_picker));
         }
+    }
+
+    @Override
+    public void onChooseStorage() {
+        List<GamePaths.Volume> volumes = GamePaths.volumes(this);
+        String[] labels = new String[volumes.size()];
+        int checked = 0;
+        for (int i = 0; i < labels.length; i++) {
+            GamePaths.Volume volume = volumes.get(i);
+            labels[i] = getString(volume.internal ? R.string.setup_storage_internal : R.string.setup_storage_sd,
+                    volume.freeBytes >= 0 ? ByteSize.format(volume.freeBytes) : "?");
+            if (volume.dir.equals(paths.dataDir())) {
+                checked = i;
+            }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.setup_choose_storage)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    dialog.dismiss();
+                    useStorage(volumes.get(which).dir);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void useStorage(File volumeDir) {
+        if (volumeDir.equals(paths.dataDir())) {
+            return;
+        }
+        GamePaths.choose(this, volumeDir);
+        // Nothing is installed yet and the native side has not started: point everything at the new volume.
+        paths = GamePaths.of(this);
+        launchMarker = new LaunchMarker(paths.dataDir());
+        NativeEnvironment.apply(paths);
+        showGameSetup();
     }
 
     @Override

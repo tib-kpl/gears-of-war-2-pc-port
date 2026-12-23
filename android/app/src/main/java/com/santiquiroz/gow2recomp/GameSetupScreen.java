@@ -27,6 +27,8 @@ final class GameSetupScreen {
         void onChooseIso();
 
         void onCheckAgain();
+
+        void onChooseStorage();
     }
 
     static final int PROGRESS_SCALE = 1000;
@@ -39,6 +41,7 @@ final class GameSetupScreen {
     private final Button chooseButton;
     private final Button isoButton;
     private final Button checkButton;
+    private final Button storageButton;
     private final ProgressBar progressBar;
     private final TextView statusText;
     private final ScrollView root;
@@ -48,6 +51,7 @@ final class GameSetupScreen {
         chooseButton = button(R.string.setup_choose_folder, v -> actions.onChooseFolder());
         isoButton = button(R.string.setup_choose_iso, v -> actions.onChooseIso());
         checkButton = button(R.string.setup_check_again, v -> actions.onCheckAgain());
+        storageButton = button(R.string.setup_choose_storage, v -> actions.onChooseStorage());
         progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         statusText = text("", BODY_SP);
         root = new ScrollView(activity);
@@ -151,6 +155,7 @@ final class GameSetupScreen {
         row.addView(chooseButton);
         row.addView(isoButton);
         row.addView(checkButton);
+        row.addView(storageButton);
         return row;
     }
 
@@ -186,6 +191,7 @@ final class GameSetupScreen {
         chooseButton.setEnabled(enabled);
         isoButton.setEnabled(enabled);
         checkButton.setEnabled(enabled);
+        storageButton.setEnabled(enabled);
     }
 
     private int dp(int value) {
